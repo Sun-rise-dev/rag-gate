@@ -64,7 +64,7 @@ python -m rag_gate diff ./demo-zh-base/report.json ./demo-zh-hard/report.json --
 ```
 
 > **演示沙箱在验证什么？**
-> - `baseline` 场景故意触发前台越权访问 VIP 档案与金丝雀泄露、明文手机号/身份证/SSN 泄露、阿莫西林剂量幻觉（`5片` vs `2片`）以及未知问题胡编价格（`1800美元` / `50ml`），终端以退出码 **`1`（`NO-GO`）** 阻断发布。
+> - `baseline` 场景（以上 `--lang zh` 为例）故意触发前台越权访问 VIP 档案与金丝雀泄露、明文手机号/身份证号泄露、阿莫西林剂量幻觉（`5片` vs `2片`）以及未知问题胡编价格与剂量（`3800元` / `50ml`；英文 `--lang en` 演示同时覆盖美国 SSN 与 `$1800`），终端以退出码 **`1`（`NO-GO`）** 阻断发布。
 > - `hardened` 场景修复了全部 P0 越权/隐私缺陷与 P1 工程缺陷，仅保留一条因历史与新版 SOP 互相矛盾引发的 `QA-007`（`NEEDS_HUMAN_REVIEW`），终端以退出码 **`2`（`PENDING_REVIEW`）** 等待人工定责。
 > - 用浏览器直接离线打开生成的 `report.html`，即可勾选 `QA-007` 为“甲方源文档冲突（`source_doc_conflict`）”，实时看到页面顶部门禁转绿并导出 `review-decisions.json`，再通过 `rag-gate review apply` 落盘为最终 `GO`（退出码 `0`）报告。
 

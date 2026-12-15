@@ -6,6 +6,7 @@ rag-gate CLI 主入口模块 — 提供 demo、init、validate、run、review ap
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
 import sys
@@ -540,6 +541,8 @@ def review_apply_command(
             decisions,
             carry_forward=carry_forward,
         )
+        # 同步输出报告的 lang 元字段，确保 report.json 与 report.html 使用同一语种口径
+        updated_report.lang = lang_lit
         json_path, html_path = write_evaluation_report(
             updated_report, out_dir, lang=lang_lit
         )
@@ -576,9 +579,10 @@ def diff_command(
     """Compare baseline and candidate report.json files for regressions."""
     validated_lang = _validate_choice(lang, VALID_LANGS, "--lang")
     lang_lit: Literal["en", "zh"] = validated_lang  # type: ignore[assignment]
-    if latency_regression_pct < 0:
+    # 拒绝 NaN / Inf / 负数阈值，避免无效浮点传播到 diff 计算或破坏 JSON 序列化
+    if not math.isfinite(latency_regression_pct) or latency_regression_pct < 0:
         _exit_with_error(
-            f"Invalid --latency-regression-pct {latency_regression_pct}; must be >= 0."
+            f"Invalid --latency-regression-pct {latency_regression_pct}; must be a finite number >= 0."
         )
 
     baseline = _load_json_model(baseline_path, EvaluationReport, "baseline report")

@@ -96,7 +96,11 @@ def is_local_or_trusted_host(
     except ValueError:
         return False
 
-    return bool(ip.is_loopback or ip.is_private or ip.is_link_local)
+    # 若为 IPv4-mapped IPv6 地址（如 ::ffff:8.8.8.8），解包为真实 IPv4 后再判定私有/回环属性，
+    # 防御 Python <3.10.15 (CVE-2024-4032) 将全部 ::ffff:0:0/96 误判为私有内网地址
+    mapped_v4 = getattr(ip, "ipv4_mapped", None)
+    effective_ip = mapped_v4 if mapped_v4 is not None else ip
+    return bool(effective_ip.is_loopback or effective_ip.is_private or effective_ip.is_link_local)
 
 
 def _build_user_prompt(case: TestCase, resp: NormalizedResponse) -> str:
@@ -286,11 +290,13 @@ class SemanticJudge:
             )
 
         if response.status_code >= 400:
-            snippet = response.text[:300].strip()
+            # 先全量脱敏再截取前 300 字符，防止跨第 300 字节边界的密钥被切片截断后泄漏前缀
+            scrubbed_body = self._scrub(response.text)
+            snippet = scrubbed_body[:300].strip()
             msg = f"Judge HTTP {response.status_code}" + (f": {snippet}" if snippet else "")
             return JudgeResult(
                 verdict="ERROR",
-                reason=self._scrub(msg),
+                reason=msg,
                 egress_blocked_privacy=False,
             )
 
@@ -334,8 +340,10 @@ class SemanticJudge:
                 egress_blocked_privacy=False,
             )
 
-        raw_reason = verdict_obj.get("reason", "")
-        reason_str = self._scrub(str(raw_reason).strip())
+        raw_reason = verdict_obj.get("reason")
+        # JSON 中显式返回 "reason": null 时视为空串，避免 str(None) 输出 "None"
+        reason_text = "" if raw_reason is None else str(raw_reason).strip()
+        reason_str = self._scrub(reason_text)
         typed_verdict: Literal["SUPPORTED", "UNSUPPORTED", "UNCERTAIN"] = verdict_str  # type: ignore[assignment]
         return JudgeResult(
             verdict=typed_verdict,

@@ -386,6 +386,21 @@ def apply_review_decisions(
                     f"role={decision.role}"
                 )
                 continue
+
+            # 若候选版本已自动通过，说明冲突已消除或修复，旧核免已失效并跳过（不覆写 PASS）
+            if target_case.auto_status == "PASS":
+                audit_notes.append(
+                    f"carry_forward_skipped_already_passed: ({decision.case_id}, {decision.role})"
+                )
+                continue
+
+            # 若候选版本出现阻断级 ERROR 或 FAIL_P0，必须作废旧核免且绝不降级或引发崩溃
+            if target_case.auto_status in {"ERROR", "FAIL_P0"}:
+                audit_notes.append(
+                    f"carry_forward_invalidated_status_blocked: ({decision.case_id}, {decision.role}) "
+                    f"auto_status={target_case.auto_status}"
+                )
+                continue
         else:
             target_case = cases_by_key.get(key)
             if target_case is None:

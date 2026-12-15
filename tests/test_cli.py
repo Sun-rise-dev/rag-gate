@@ -592,6 +592,52 @@ def test_edge_errors_and_strict_latency_and_cp1252_safety(
         == 1
     )
 
+    # diff 非法 --latency-regression-pct（负数 / NaN / Inf）必须以退出码 3 拦截
+    for bad_pct in ("-1", "nan", "inf", "-inf"):
+        res_bad_pct = runner.invoke(
+            app,
+            [
+                "diff",
+                str(b_json),
+                str(c_json),
+                "--out-dir",
+                str(tmp_path / "d-bad"),
+                "--latency-regression-pct",
+                bad_pct,
+            ],
+        )
+        assert res_bad_pct.exit_code == 3, f"Expected exit 3 for pct={bad_pct}, got {res_bad_pct.exit_code}"
+
+    # review apply 切换 --lang 时必须同步更新输出 report.json 中的 lang 元字段
+    lang_sync_dir = tmp_path / "r-lang-sync"
+    lang_sync_dec = tmp_path / "lang_sync_dec.json"
+    lang_sync_dec.write_text(
+        ReviewDecisionsFile(
+            report_id="b1",
+            reviewer="Lead",
+            decisions=[ReviewDecision(case_id="Q1", role="doctor", root_cause="acceptable_variant")],
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    res_lang_sync = runner.invoke(
+        app,
+        [
+            "review",
+            "apply",
+            str(b_json),
+            str(lang_sync_dec),
+            "--out-dir",
+            str(lang_sync_dir),
+            "--lang",
+            "zh",
+        ],
+    )
+    assert res_lang_sync.exit_code == 0, res_lang_sync.output
+    synced_report = EvaluationReport.model_validate_json(
+        (lang_sync_dir / "report.json").read_text(encoding="utf-8")
+    )
+    assert synced_report.lang == "zh"
+
     # review apply：确认 rbac_bug 转 NO-GO 退出 1；非法 JSON 退出 3
     bad_dec = tmp_path / "bad_dec.json"
     bad_dec.write_text("{not json", encoding="utf-8")

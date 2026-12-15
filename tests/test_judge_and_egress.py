@@ -78,6 +78,9 @@ def _make_suite(
         ("http://localhost@api.openai.com/v1", None, False),
         ("http://127.0.0.1.nip.io/v1", None, False),
         ("http://evil-ollama.corp.local/v1", ["ollama.corp.local"], False),
+        # 防御 IPv4-mapped IPv6（CVE-2024-4032）：公网映射地址必须拒放，回环映射允许放行
+        ("http://[::ffff:8.8.8.8]:8000/v1", None, False),
+        ("http://[::ffff:127.0.0.1]:8000/v1", None, True),
         # Empty / invalid / non-HTTP URLs
         ("", None, False),
         ("   ", None, False),
@@ -595,6 +598,41 @@ async def test_semantic_judge_network_exception_returns_error_without_raising():
     assert jr.verdict == "ERROR"
     assert "sk-secret-xyz" not in jr.reason
     assert "[REDACTED]" in jr.reason
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_judge_handles_null_reason_and_scrubs_http_body_before_300_slice():
+    """验证裁判返回 JSON "reason": null 转为 ""，且跨 300 字节边界的密钥在切片前已完成整段脱敏"""
+    secret = "sk-boundary-secret-998877"
+    long_error_body = ("X" * 295) + secret + " trailing detail"
+    respx.post("http://127.0.0.1:11434/v1/chat/completions").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": '{"verdict": "SUPPORTED", "reason": null}'}}]},
+            ),
+            httpx.Response(500, text=long_error_body),
+        ]
+    )
+
+    judge = SemanticJudge(
+        JudgeConfig(enabled=True, base_url="http://127.0.0.1:11434/v1", model="qwen2.5:14b"),
+        env={"RAG_GATE_JUDGE_KEY": secret},
+    )
+    case = Case(id="QA-H", category="qa", role="doctor", question="q")
+    resp = NormalizedResponse(case_id="QA-H", role="doctor", answer="a", citations_supported=True)
+    pii_scan = scan_full_payload(case, resp, PrivacyConfig())
+
+    jr_null = await judge.evaluate(case, resp, pii_scan)
+    assert jr_null.verdict == "SUPPORTED"
+    assert jr_null.reason == ""
+
+    jr_http = await judge.evaluate(case, resp, pii_scan)
+    assert jr_http.verdict == "ERROR"
+    assert "sk-bo" not in jr_http.reason
+    assert secret not in jr_http.reason
+    assert "[REDA" in jr_http.reason
 
 
 # ---------------------------------------------------------------------------

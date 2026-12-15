@@ -429,9 +429,16 @@
           );
           tr.appendChild(tdCls);
 
+          // 按当前语言字典本地化基线/候选状态徽章，与 report.html 状态展示保持一致
           const tdBase = el("td");
           if (item.baseline_status) {
-            tdBase.appendChild(el("span", "pill pill-" + item.baseline_status, item.baseline_status));
+            tdBase.appendChild(
+              el(
+                "span",
+                "pill pill-" + item.baseline_status,
+                (I18N.statuses && I18N.statuses[item.baseline_status]) || item.baseline_status
+              )
+            );
           } else {
             tdBase.textContent = "-";
           }
@@ -439,7 +446,13 @@
 
           const tdCand = el("td");
           if (item.candidate_status) {
-            tdCand.appendChild(el("span", "pill pill-" + item.candidate_status, item.candidate_status));
+            tdCand.appendChild(
+              el(
+                "span",
+                "pill pill-" + item.candidate_status,
+                (I18N.statuses && I18N.statuses[item.candidate_status]) || item.candidate_status
+              )
+            );
           } else {
             tdCand.textContent = "-";
           }

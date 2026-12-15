@@ -310,6 +310,13 @@ def test_extract_normalized_quantities_strips_list_markers_and_avoids_false_posi
     assert ("1", "CNY") not in qty
     assert ("5", "g") not in qty  # 1.5g must NOT corrupt into 5g!
 
+    # 大写 5G/4G 网络标识不得误识别为克单位 g，同时保留小写 1.5g 与带空格 500 mg
+    tech_qty = extract_normalized_quantities("院区支持5G网络与4G备份，药剂规格 500 mg，单袋 1.5g。")
+    assert ("5", "g") not in tech_qty
+    assert ("4", "g") not in tech_qty
+    assert ("500", "mg") in tech_qty
+    assert ("1.5", "g") in tech_qty
+
 
 def test_evidence_citation_recall_empty_vs_unsupported_and_stem_matching():
     case = _make_case(

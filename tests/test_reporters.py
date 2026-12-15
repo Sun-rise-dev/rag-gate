@@ -817,6 +817,11 @@ if (elMap['case-list']) {
 }
 if (elMap['diff-tbody']) {
   if (elMap['diff-tbody'].children.length !== 2) throw new Error('Expected 2 diff rows');
+  // 校验中文 diff.html 状态徽章已使用 I18N.statuses 本地化展示，而非裸枚举
+  const row0BaseText = elMap['diff-tbody'].children[0].children[3].children[0].textContent;
+  const row1CandText = elMap['diff-tbody'].children[1].children[4].children[0].textContent;
+  if (row0BaseText !== 'P0 阻断') throw new Error('Expected localized status P0 阻断, got ' + row0BaseText);
+  if (row1CandText !== '源文档核免') throw new Error('Expected localized status 源文档核免, got ' + row1CandText);
 }
 console.log('OK:' + scripts.length);
 """

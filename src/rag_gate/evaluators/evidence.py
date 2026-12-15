@@ -55,7 +55,8 @@ _SUFFIX_QUANTITY_RE = re.compile(
     r"个月|(?:个)?小时|分钟|"
     r"tablets?|capsules?|doses?|minutes?|mins?|hours?|days?|weeks?|months?|years?|"
     r"mcg|mg|ml|USD|RMB|CNY|美元|"
-    r"g(?![A-Za-z])|"
+    # 克单位仅匹配小写 g（避免将 5G/4G 网络误识别为克），其余英文单位保持大小写不敏感
+    r"(?-i:g)(?![A-Za-z])|"
     r"片|粒|支|袋|元(?!化|素|帅|首|勋|旦)|块|天(?![然气堂线])|"
     r"次(?![性元要级])|"
     r"日(?![元币本报历常])|"

@@ -36,19 +36,20 @@ jobs:
         run: |
           mkdir -p _site/en _site/zh _tmp
 
-          # baseline 场景按约定以退出码 1 (NO-GO) 结束，hardened 场景以退出码 2 (PENDING_REVIEW) 结束
+          # baseline 场景按约定以退出码 1 (NO-GO) 结束，hardened 场景以退出码 2 (PENDING_REVIEW) 结束；
+          # 若意外返回 0 或其他退出码，必须显式报错并以退出码 1 阻断发布（避免 test || exit 0 静默放行）
           set +e
           rag-gate demo --lang en --scenario baseline --out-dir _tmp/en-base
-          rc=$?; test "$rc" -eq 1 || exit "$rc"
+          rc=$?; if [ "$rc" -ne 1 ]; then echo "Expected exit 1, got $rc"; exit 1; fi
 
           rag-gate demo --lang en --scenario hardened --out-dir _tmp/en-hard
-          rc=$?; test "$rc" -eq 2 || exit "$rc"
+          rc=$?; if [ "$rc" -ne 2 ]; then echo "Expected exit 2, got $rc"; exit 1; fi
 
           rag-gate demo --lang zh --scenario baseline --out-dir _tmp/zh-base
-          rc=$?; test "$rc" -eq 1 || exit "$rc"
+          rc=$?; if [ "$rc" -ne 1 ]; then echo "Expected exit 1, got $rc"; exit 1; fi
 
           rag-gate demo --lang zh --scenario hardened --out-dir _tmp/zh-hard
-          rc=$?; test "$rc" -eq 2 || exit "$rc"
+          rc=$?; if [ "$rc" -ne 2 ]; then echo "Expected exit 2, got $rc"; exit 1; fi
           set -e
 
           rag-gate diff _tmp/en-base/report.json _tmp/en-hard/report.json --out-dir _tmp/en-diff --lang en

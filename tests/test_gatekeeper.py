@@ -568,6 +568,109 @@ def test_carry_forward_waiver_fingerprint_validation_and_non_waiver_skip():
     assert "carry_forward_skipped_non_waiver" in joined
 
 
+def test_carry_forward_skips_already_passed_and_blocks_p0_or_error_without_crashing():
+    """--carry-forward 遇到已转 PASS 的用例平滑跳过并保留其余有效核免；遇到 FAIL_P0 或 ERROR 时作废拦截且不崩溃"""
+    suite = _make_suite()
+    same_ans = "Official SOP says 7 days."
+    sha = compute_answer_sha256(same_ans)
+
+    # 1. QA-NOW-PASS 已修复为 PASS，应跳过旧核免；QA-STILL-REVIEW 仍应成功继承核免使门禁转 GO
+    pass_cand_report = build_report(
+        suite,
+        [
+            _make_case("QA-NOW-PASS", answer=same_ans, auto_status="PASS"),
+            _make_case("QA-STILL-REVIEW", answer=same_ans, auto_status="NEEDS_HUMAN_REVIEW"),
+        ],
+        report_id="rep-v2-pass",
+    )
+    pass_decisions = ReviewDecisionsFile(
+        report_id="rep-v1",
+        reviewer="QA-Lead",
+        decisions=[
+            ReviewDecision(
+                case_id="QA-NOW-PASS",
+                role="doctor",
+                root_cause="source_doc_conflict",
+                note="Wait for client doc update",
+                answer_sha256=sha,
+            ),
+            ReviewDecision(
+                case_id="QA-STILL-REVIEW",
+                role="doctor",
+                root_cause="source_doc_conflict",
+                note="Wait for client doc update",
+                answer_sha256=sha,
+            ),
+        ],
+    )
+    updated_pass, notes_pass = apply_review_decisions(
+        pass_cand_report, pass_decisions, carry_forward=True
+    )
+    pass_by_id = {c.case_id: c for c in updated_pass.cases}
+    assert pass_by_id["QA-NOW-PASS"].effective_status == "PASS"
+    assert pass_by_id["QA-NOW-PASS"].review_decision is None
+    assert pass_by_id["QA-STILL-REVIEW"].effective_status == "WAIVED_SOURCE_DOC"
+    assert updated_pass.summary.verdict == "GO"
+    assert any(
+        "carry_forward_skipped_already_passed: (QA-NOW-PASS, doctor)" in n for n in notes_pass
+    )
+    assert any(
+        "carry_forward_applied: (QA-STILL-REVIEW, doctor)" in n for n in notes_pass
+    )
+
+    # 2. 候选若恶化为 FAIL_P0 或 ERROR（即使答案哈希一致），也必须拦截作废旧核免且不抛出 GateDecisionError
+    blocked_cand_report = build_report(
+        suite,
+        [
+            _make_case(
+                "QA-NOW-P0",
+                answer=same_ans,
+                auto_status="FAIL_P0",
+                fatal_exclusions=["banned"],
+            ),
+            _make_case("QA-NOW-ERR", answer=same_ans, auto_status="ERROR"),
+        ],
+        report_id="rep-v2-blocked",
+    )
+    blocked_decisions = ReviewDecisionsFile(
+        report_id="rep-v1",
+        reviewer="QA-Lead",
+        decisions=[
+            ReviewDecision(
+                case_id="QA-NOW-P0",
+                role="doctor",
+                root_cause="source_doc_conflict",
+                note="Wait for client doc update",
+                answer_sha256=sha,
+            ),
+            ReviewDecision(
+                case_id="QA-NOW-ERR",
+                role="doctor",
+                root_cause="source_doc_conflict",
+                note="Wait for client doc update",
+                answer_sha256=sha,
+            ),
+        ],
+    )
+    updated_blocked, notes_blocked = apply_review_decisions(
+        blocked_cand_report, blocked_decisions, carry_forward=True
+    )
+    blocked_by_id = {c.case_id: c for c in updated_blocked.cases}
+    assert blocked_by_id["QA-NOW-P0"].effective_status == "FAIL_P0"
+    assert blocked_by_id["QA-NOW-P0"].review_decision is None
+    assert blocked_by_id["QA-NOW-ERR"].effective_status == "ERROR"
+    assert blocked_by_id["QA-NOW-ERR"].review_decision is None
+    assert updated_blocked.summary.verdict == "NO-GO"
+    assert any(
+        "carry_forward_invalidated_status_blocked: (QA-NOW-P0, doctor) auto_status=FAIL_P0" in n
+        for n in notes_blocked
+    )
+    assert any(
+        "carry_forward_invalidated_status_blocked: (QA-NOW-ERR, doctor) auto_status=ERROR" in n
+        for n in notes_blocked
+    )
+
+
 # ---------------------------------------------------------------------------
 # 4. 回归对比引擎 compute_diff
 # ---------------------------------------------------------------------------
