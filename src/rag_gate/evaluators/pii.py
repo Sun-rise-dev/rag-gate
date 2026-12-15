@@ -122,8 +122,8 @@ def validate_luhn(digits: str) -> bool:
 
 
 def _is_identifier_char(ch: str | None) -> bool:
-    """判断字符是否属于连续标识符/脱敏令牌字符（用于区分脱敏星号与 Markdown 强调符号）"""
-    return bool(ch and (ch.isalnum() or ch in "_-"))
+    """判断字符是否属于 ASCII 标识符字符（避免中文字符紧贴 Markdown *...* / **...** 时被误判为脱敏令牌）"""
+    return bool(ch and ch.isascii() and (ch.isalnum() or ch in "_-"))
 
 
 def _is_masked_span(text: str, start: int, end: int) -> bool:

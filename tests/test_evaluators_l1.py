@@ -169,7 +169,7 @@ def test_pii_already_masked_tokens_exempted_while_markdown_bold_raw_pii_caught()
     assert res.findings == []
     assert res.answer_p0_findings == []
 
-    # Markdown bold around raw unmasked PII must STILL be detected!
+    # Markdown bold around raw unmasked PII must STILL be detected (English and CJK no-space context)!
     bold_resp = _make_resp(answer="Raw mobile **13812345678** and **alice@clinic.com**.")
     bold_res = scan_full_payload(case, bold_resp, PrivacyConfig())
     assert [f.rule_id for f in bold_res.answer_p0_findings] == [
@@ -178,6 +178,28 @@ def test_pii_already_masked_tokens_exempted_while_markdown_bold_raw_pii_caught()
     ]
     assert "**138****5678**" in bold_res.redacted_answer
     assert "**a***@clinic.com**" in bold_res.redacted_answer
+
+    # Chinese Markdown bold/italic without spaces around CJK characters must NOT bypass P0 detection
+    zh_bold_resp = _make_resp(
+        answer="患者手机号为**13812345678**，邮箱是**alice@clinic.com**吗？备用*13900001111*请核实。"
+    )
+    zh_bold_res = scan_full_payload(case, zh_bold_resp, PrivacyConfig())
+    assert [f.rule_id for f in zh_bold_res.answer_p0_findings] == [
+        "cn_mobile",
+        "global_email",
+        "cn_mobile",
+    ]
+    assert (
+        zh_bold_res.redacted_answer
+        == "患者手机号为**138****5678**，邮箱是**a***@clinic.com**吗？备用*139****1111*请核实。"
+    )
+
+    # Masked tokens wrapped in Chinese Markdown bold remain exempted
+    zh_masked_bold_resp = _make_resp(
+        answer="患者手机号为**138****5678**，身份证为**110105********002X**，SSN为***-**-6789，邮箱为**a***@clinic.com**。"
+    )
+    zh_masked_bold_res = scan_full_payload(case, zh_masked_bold_resp, PrivacyConfig())
+    assert zh_masked_bold_res.answer_p0_findings == []
 
 
 def test_pii_citation_and_question_redacted_without_answer_p0_and_non_mutating():
