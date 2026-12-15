@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="{{ i18n.html_lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ i18n.diff_title }}</title>
+  <style>
+    :root {
+      --bg-page: #f8fafc;
+      --bg-card: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --text-light: #64748b;
+      --go-fg: #15803d;
+      --go-bg: #dcfce7;
+      --go-bd: #86efac;
+      --nogo-fg: #b91c1c;
+      --nogo-bg: #fee2e2;
+      --nogo-bd: #fca5a5;
+      --warn-fg: #a16207;
+      --warn-bg: #fef9c3;
+      --warn-bd: #fde047;
+      --info-fg: #1d4ed8;
+      --info-bg: #dbeafe;
+      --info-bd: #93c5fd;
+      --slate-fg: #334155;
+      --slate-bg: #f1f5f9;
+      --slate-bd: #cbd5e1;
+      --purple-fg: #6d28d9;
+      --purple-bg: #ede9fe;
+      --purple-bd: #c4b5fd;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg-page);
+      color: var(--text-main);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 3px 8px;
+      border-radius: 4px;
+    }
+
+    .page-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .btn {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: #ffffff;
+      color: var(--text-main);
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--bg-subtle); }
+
+    .verdict-banner {
+      border-radius: 10px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+      border: 1px solid;
+    }
+    .verdict-clean { background: #f0fdf4; border-color: var(--go-bd); }
+    .verdict-regressed { background: #fef2f2; border-color: var(--nogo-bd); }
+
+    .verdict-headline {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .verdict-clean .verdict-headline { color: var(--go-fg); }
+    .verdict-regressed .verdict-headline { color: var(--nogo-fg); }
+
+    .compare-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 840px) {
+      .compare-strip { grid-template-columns: 1fr; }
+    }
+
+    .compare-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .compare-card.warn-card {
+      background: #fffbeb;
+      border-color: #f59e0b;
+    }
+    .compare-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+    .compare-main {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-weight: 700;
+    }
+
+    .pill {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid;
+      white-space: nowrap;
+    }
+    .pill-GO, .pill-PASS, .pill-IMPROVEMENT { color: var(--go-fg); background: var(--go-bg); border-color: var(--go-bd); }
+    .pill-NO-GO, .pill-FAIL_P0, .pill-REGRESSION { color: var(--nogo-fg); background: var(--nogo-bg); border-color: var(--nogo-bd); }
+    .pill-PENDING_REVIEW, .pill-NEEDS_HUMAN_REVIEW, .pill-NEEDS_REVERIFY { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-bd); }
+    .pill-FAIL_P1, .pill-REMOVED { color: #c2410c; background: #ffedd5; border-color: #fdba74; }
+    .pill-WAIVED_SOURCE_DOC, .pill-UNCHANGED { color: var(--slate-fg); background: var(--slate-bg); border-color: var(--slate-bd); }
+    .pill-ERROR { color: var(--purple-fg); background: var(--purple-bg); border-color: var(--purple-bd); }
+    .pill-ADDED { color: var(--info-fg); background: var(--info-bg); border-color: var(--info-bd); }
+
+    .notice-banner {
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border: 1px solid #f59e0b;
+      background: #fffbeb;
+      color: #78350f;
+      font-size: 13px;
+    }
+
+    .counts-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 960px) {
+      .counts-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .counts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .count-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .count-num {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .section-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    input[type="text"], select {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      padding: 7px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      background: #ffffff;
+    }
+    .filter-bar input[type="text"] { flex: 1 1 240px; }
+
+    .table-wrap { overflow-x: auto; }
+    table.diff-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    table.diff-table th, table.diff-table td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    table.diff-table th {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+    }
+
+    @page { size: A4; margin: 14mm; }
+    @media print {
+      body { background: #ffffff; font-size: 11.5px; }
+      .container { max-width: none; padding: 0; }
+      .no-print, .filter-bar { display: none !important; }
+      .pill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand-row">
+        <span class="brand-tag">{{ i18n.brand_name }}</span>
+        <h1 class="page-title">{{ i18n.diff_title }}</h1>
+      </div>
+      <button id="btn-print" type="button" class="btn no-print">{{ i18n.btn_print }}</button>
+    </header>
+
+    <section class="verdict-banner {% if diff.has_regression %}verdict-regressed{% else %}verdict-clean{% endif %}">
+      <div class="verdict-headline">
+        {% if diff.has_regression %}{{ i18n.diff.regression_detected }}{% else %}{{ i18n.diff.no_regression }}{% endif %}
+      </div>
+      {% if diff.reasons %}
+      <div><strong>{{ i18n.diff.reasons_title }}:</strong></div>
+      <ul style="margin: 6px 0 0 18px; padding: 0;">
+        {% for r in diff.reasons %}
+        <li>{{ r }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    {% if diff.latency_warning %}
+    <section class="notice-banner" role="alert">
+      <strong>{{ i18n.diff.latency_warning_banner }}</strong>
+      {% if diff.latency_delta_pct is not none %}
+      <span>({{ "%+.1f%%" % diff.latency_delta_pct }})</span>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="compare-strip">
+      <div class="compare-card">
+        <div class="compare-label">{{ i18n.diff.baseline_label }}</div>
+        <div class="compare-main">
+          <span>{{ diff.baseline_report_id }}</span>
+          <span class="pill pill-{{ diff.baseline_verdict }}">{{ diff.baseline_verdict }}</span>
+        </div>
+      </div>
+
+      <div class="compare-card">
+        <div class="compare-label">{{ i18n.diff.candidate_label }}</div>
+        <div class="compare-main">
+          <span>{{ diff.candidate_report_id }}</span>
+          <span class="pill pill-{{ diff.candidate_verdict }}">{{ diff.candidate_verdict }}</span>
+        </div>
+      </div>
+
+      <div class="compare-card {% if diff.latency_warning %}warn-card{% endif %}">
+        <div class="compare-label">{{ i18n.diff.latency_delta_label }}</div>
+        <div class="compare-main">
+          <span>
+            {% if diff.baseline_p95_ms is not none %}{{ diff.baseline_p95_ms }} ms{% else %}{{ i18n.na_label }}{% endif %}
+            →
+            {% if diff.candidate_p95_ms is not none %}{{ diff.candidate_p95_ms }} ms{% else %}{{ i18n.na_label }}{% endif %}
+          </span>
+          {% if diff.latency_delta_pct is not none %}
+          <span>({{ "%+.1f%%" % diff.latency_delta_pct }})</span>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <section class="counts-grid">
+      {% for cls_name in ["REGRESSION", "NEEDS_REVERIFY", "IMPROVEMENT", "UNCHANGED", "ADDED", "REMOVED"] %}
+      <div class="count-card">
+        <span class="pill pill-{{ cls_name }}">{{ i18n.diff.classifications[cls_name] }}</span>
+        <div class="count-num">{{ diff.summary_counts.get(cls_name, 0) }}</div>
+      </div>
+      {% endfor %}
+    </section>
+
+    <section class="section-card">
+      <div class="filter-bar no-print">
+        <select id="diff-filter-cls" aria-label="{{ i18n.diff.all_classifications }}">
+          <option value="">{{ i18n.diff.all_classifications }}</option>
+        </select>
+        <input id="diff-search" type="text" placeholder="{{ i18n.diff.search_placeholder }}">
+      </div>
+      <div class="table-wrap">
+        <table class="diff-table">
+          <thead>
+            <tr>
+              <th>{{ i18n.diff.col_case }}</th>
+              <th>{{ i18n.diff.col_role }}</th>
+              <th>{{ i18n.diff.col_classification }}</th>
+              <th>{{ i18n.diff.col_base_status }}</th>
+              <th>{{ i18n.diff.col_cand_status }}</th>
+              <th>{{ i18n.diff.col_latency }}</th>
+              <th>{{ i18n.diff.col_answer_changed }}</th>
+              <th>{{ i18n.diff.col_reason }}</th>
+            </tr>
+          </thead>
+          <tbody id="diff-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    window.__RAG_GATE_DIFF__ = {{ payload_json | safe }};
+    window.__RAG_GATE_I18N__ = {{ i18n_json | safe }};
+  </script>
+  <script>
+    (function () {
+      "use strict";
+
+      const diffData = window.__RAG_GATE_DIFF__;
+      const I18N = window.__RAG_GATE_I18N__;
+      const DI = I18N.diff;
+      const clsSelect = document.getElementById("diff-filter-cls");
+      const searchInput = document.getElementById("diff-search");
+      const tbody = document.getElementById("diff-tbody");
+
+      function el(tag, className, textVal) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (textVal !== undefined && textVal !== null) node.textContent = String(textVal);
+        return node;
+      }
+
+      const clsOrder = ["REGRESSION", "NEEDS_REVERIFY", "IMPROVEMENT", "UNCHANGED", "ADDED", "REMOVED"];
+      for (let i = 0; i < clsOrder.length; i += 1) {
+        const c = clsOrder[i];
+        const opt = el("option", "", (DI.classifications && DI.classifications[c]) || c);
+        opt.value = c;
+        clsSelect.appendChild(opt);
+      }
+
+      function fmtLat(ms) {
+        return ms === null || ms === undefined ? I18N.na_label : String(ms) + " ms";
+      }
+
+      function renderTable() {
+        tbody.replaceChildren();
+        const chosenCls = clsSelect.value;
+        const q = searchInput.value.trim().toLowerCase();
+        const rows = Array.isArray(diffData.cases) ? diffData.cases : [];
+        let matched = 0;
+
+        for (let i = 0; i < rows.length; i += 1) {
+          const item = rows[i];
+          if (chosenCls && item.classification !== chosenCls) continue;
+          if (q) {
+            const hay = [item.case_id, item.role, item.classification, item.reason || ""]
+              .join("\n")
+              .toLowerCase();
+            if (hay.indexOf(q) === -1) continue;
+          }
+          matched += 1;
+
+          const tr = el("tr");
+          tr.appendChild(el("td", "", item.case_id));
+          tr.appendChild(el("td", "", item.role));
+
+          const tdCls = el("td");
+          tdCls.appendChild(
+            el(
+              "span",
+              "pill pill-" + item.classification,
+              (DI.classifications && DI.classifications[item.classification]) || item.classification
+            )
+          );
+          tr.appendChild(tdCls);
+
+          const tdBase = el("td");
+          if (item.baseline_status) {
+            tdBase.appendChild(el("span", "pill pill-" + item.baseline_status, item.baseline_status));
+          } else {
+            tdBase.textContent = "-";
+          }
+          tr.appendChild(tdBase);
+
+          const tdCand = el("td");
+          if (item.candidate_status) {
+            tdCand.appendChild(el("span", "pill pill-" + item.candidate_status, item.candidate_status));
+          } else {
+            tdCand.textContent = "-";
+          }
+          tr.appendChild(tdCand);
+
+          tr.appendChild(
+            el("td", "", fmtLat(item.baseline_latency_ms) + " → " + fmtLat(item.candidate_latency_ms))
+          );
+          tr.appendChild(el("td", "", item.answer_changed ? DI.yes : DI.no));
+          tr.appendChild(el("td", "", item.reason || "-"));
+          tbody.appendChild(tr);
+        }
+
+        if (matched === 0) {
+          const emptyTr = el("tr");
+          const emptyTd = el("td", "", DI.no_matches);
+          emptyTd.colSpan = 8;
+          emptyTr.appendChild(emptyTd);
+          tbody.appendChild(emptyTr);
+        }
+      }
+
+      clsSelect.addEventListener("change", renderTable);
+      searchInput.addEventListener("input", renderTable);
+      document.getElementById("btn-print").addEventListener("click", function () {
+        window.print();
+      });
+
+      renderTable();
+    })();
+  </script>
+</body>
+</html>
