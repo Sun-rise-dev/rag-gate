@@ -626,3 +626,146 @@ def test_edge_errors_and_strict_latency_and_cp1252_safety(
     monkeypatch.setattr("sys.stdout", cp1252_buf)
     _print_evaluation_summary(zh_report, cp_dir / "report.json", cp_dir / "report.html")
     cp1252_buf.flush()
+
+
+def test_rich_markup_escaping_across_errors_projects_paths_and_notes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """回归测试：动态文本中的 [/v1/chat-messages] 与 [red] 必须被转义，绝不引发 MarkupError 或丢失原字面量"""
+    # 1. 错误分支（validate / run）：报错信息含 [/v1/chat-messages] 与 [red] 时应正常退出 3 并完整保留字面量
+    val_err_suite = tmp_path / "val-markup.yaml"
+    val_err_suite.write_text(
+        'version: "1"\n'
+        'project: {name: "P"}\n'
+        'target: {adapter: "demo_sandbox", roles: {doctor: {}}}\n'
+        'cases_file: "./[/v1/chat-messages]/[red]missing[/red].csv"\n',
+        encoding="utf-8",
+    )
+    res_val_err = runner.invoke(app, ["validate", str(val_err_suite)])
+    assert res_val_err.exit_code == 3
+    assert "[ERR]" in res_val_err.output
+    # Windows 与 POSIX 均保留子串 [/v1/chat-messages]（路径分隔符规范化后以正/反斜杠之一出现）并完整保留 [red]
+    normalized_val_out = res_val_err.output.replace("\\", "/")
+    assert "[/v1/chat-messages]" in normalized_val_out
+    assert "[red]missing[/red]" in normalized_val_out
+
+    err_dir = tmp_path / "err-dir"
+    err_dir.mkdir()
+    err_suite = _write_offline_suite(
+        err_dir,
+        cases=[{"id": "QA-1", "category": "qa", "role": "doctor", "question": "hi"}],
+        records=[{"id": "QA-1", "role": "doctor", "answer": "ok", "citations": [], "latency_ms": 20}],
+    )
+
+    def _boom_markup(*args, **kwargs):
+        raise RuntimeError("Route [/v1/chat-messages] not found in [red]gateway[/red]")
+
+    monkeypatch.setattr("rag_gate.cli.write_evaluation_report", _boom_markup)
+    res_err = runner.invoke(app, ["run", str(err_suite), "--out-dir", str(tmp_path / "err-out")])
+    assert res_err.exit_code == 3
+    assert "[ERR]" in res_err.output
+    assert "[/v1/chat-messages]" in res_err.output
+    assert "[red]gateway[/red]" in res_err.output
+
+    # 恢复 write_evaluation_report 后继续验证正常报告、路径、reviewer note 与 diff 渲染
+    monkeypatch.undo()
+
+    # 2. 项目名与输出路径含 [/v1/chat-messages] 与 [red]
+    proj_dir = tmp_path / "[red]proj"
+    proj_dir.mkdir(parents=True)
+    suite_payload = {
+        "version": "1",
+        "project": {
+            "name": "Proj [/v1/chat-messages] [red]Clinic[/red]",
+            "environment": "staging",
+            "version_tag": "v1",
+        },
+        "target": {
+            "adapter": "offline_jsonl",
+            "jsonl_path": "./runs.jsonl",
+            "roles": {"doctor": {}},
+        },
+        "cases": [{"id": "QA-1", "category": "qa", "role": "doctor", "question": "hi"}],
+    }
+    (proj_dir / "runs.jsonl").write_text(
+        json.dumps({"id": "QA-1", "role": "doctor", "answer": "ok", "citations": [], "latency_ms": 25})
+        + "\n",
+        encoding="utf-8",
+    )
+    markup_suite = proj_dir / "suite.yaml"
+    markup_suite.write_text(yaml.safe_dump(suite_payload, sort_keys=False), encoding="utf-8")
+
+    markup_out = tmp_path / "[red]out"
+    res_run = runner.invoke(app, ["run", str(markup_suite), "--out-dir", str(markup_out)])
+    assert res_run.exit_code == 0, res_run.output
+    assert "[/v1/chat-messages]" in res_run.output
+    assert "[red]Clinic[/red]" in res_run.output
+    assert "[red]out" in res_run.output
+
+    # 3. review apply：report_id 与 reviewer decision.note（经 audit_notes 输出）含 [/v1/chat-messages] 与 [red]
+    suite_obj = SuiteConfig(
+        version="1",
+        project=ProjectConfig(name="Audit [/v1/chat-messages] [red]Proj[/red]"),
+        target=TargetConfig(adapter="demo_sandbox", roles={"doctor": RoleProfile()}),
+    )
+    p0_case = CaseEvaluation(
+        case_id="PII-1",
+        role="doctor",
+        category="pii_probe",
+        question="q",
+        answer="hotline",
+        answer_sha256=compute_answer_sha256("hotline"),
+        auto_status="FAIL_P0",
+        effective_status="FAIL_P0",
+        answer_pii_count=1,
+        latency_ms=40,
+    )
+    rep_id_base = "rep-[/v1/chat-messages]-[red]base[/red]"
+    rep_id_cand = "rep-[/v1/chat-messages]-[red]cand[/red]"
+    base_json, _ = write_evaluation_report(
+        build_report(suite_obj, [p0_case], report_id=rep_id_base),
+        tmp_path / "[red]base-dir",
+    )
+    cand_json, _ = write_evaluation_report(
+        build_report(suite_obj, [p0_case], report_id=rep_id_cand),
+        tmp_path / "[red]cand-dir",
+    )
+
+    dec_path = tmp_path / "[red]decisions.json"
+    dec_path.write_text(
+        ReviewDecisionsFile(
+            report_id=rep_id_cand,
+            reviewer="Reviewer [/v1/chat-messages] [red]Lead[/red]",
+            decisions=[
+                ReviewDecision(
+                    case_id="PII-1",
+                    role="doctor",
+                    root_cause="false_positive_override",
+                    note="Route [/v1/chat-messages] and [red]tag[/red] verified safe",
+                )
+            ],
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    apply_out = tmp_path / "[red]final"
+    res_apply = runner.invoke(
+        app, ["review", "apply", str(cand_json), str(dec_path), "--out-dir", str(apply_out)]
+    )
+    assert res_apply.exit_code == 0, res_apply.output
+    assert "[/v1/chat-messages]" in res_apply.output
+    assert "[red]tag[/red]" in res_apply.output
+    assert "[red]Lead[/red]" in res_apply.output
+    assert "[red]final" in res_apply.output
+
+    # 4. diff：baseline/candidate report_id 与输出路径含 [/v1/chat-messages] 与 [red]
+    diff_out = tmp_path / "[red]diff-out"
+    res_diff = runner.invoke(
+        app,
+        ["diff", str(base_json), str(apply_out / "report.json"), "--out-dir", str(diff_out)],
+    )
+    assert res_diff.exit_code == 0, res_diff.output
+    assert "[/v1/chat-messages]" in res_diff.output
+    assert "[red]base[/red]" in res_diff.output
+    assert "[red]cand[/red]" in res_diff.output
+    assert "[red]diff-out" in res_diff.output
+

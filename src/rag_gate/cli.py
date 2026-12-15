@@ -17,6 +17,7 @@ import typer
 from pydantic import BaseModel, ValidationError
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from rag_gate import __version__
@@ -76,6 +77,11 @@ def _safe_text(text: str) -> str:
         return text.encode("ascii", errors="replace").decode("ascii")
 
 
+def _escape_safe(text: str) -> str:
+    """先执行终端编码安全降级，再转义 Rich 方括号标签，防止动态文本触发 MarkupError 或误着色"""
+    return escape(_safe_text(text))
+
+
 def _get_console() -> Console:
     """每次调用按当前 sys.stdout 动态构造 Rich Console，兼容 CliRunner 流重定向与旧版终端"""
     return Console(file=sys.stdout, soft_wrap=True)
@@ -84,11 +90,13 @@ def _get_console() -> Console:
 def _print_badge(badge: str, message: str, *, style: str = "") -> None:
     """使用纯 ASCII 状态徽章向终端打印单行状态或告警/错误消息"""
     console = _get_console()
-    safe_msg = _safe_text(message)
+    # 仅保留外层颜色标签，内层徽章与动态正文全部转义，避免正文中的 [/...] 破坏 Rich 语法
+    badge_tag = escape(f"[{badge}]")
+    safe_msg = _escape_safe(message)
     if style:
-        console.print(f"[{style}][{badge}][/{style}] {safe_msg}", highlight=False)
+        console.print(f"[{style}]{badge_tag}[/{style}] {safe_msg}", highlight=False)
     else:
-        console.print(f"[{badge}] {safe_msg}", highlight=False)
+        console.print(f"{badge_tag} {safe_msg}", highlight=False)
 
 
 def _exit_with_error(message: str, *, secrets: Iterable[str] = ()) -> None:
@@ -174,7 +182,7 @@ def _verdict_style(verdict: GateVerdict) -> str:
 def _create_summary_table(title: str) -> Table:
     """构造统一的纯 ASCII 边框双列汇总表格，避免路径被 Unicode 省略号截断"""
     table = Table(
-        title=_safe_text(title),
+        title=_escape_safe(title),
         box=box.ASCII,
         show_header=True,
         header_style="bold cyan",
@@ -199,10 +207,12 @@ def _print_evaluation_summary(
 
     table = _create_summary_table(f"RAG Gate Evaluation Summary ({report.report_id})")
 
-    table.add_row("Verdict", f"[{v_style}][{s.verdict}][/{v_style}]")
+    table.add_row("Verdict", f"[{v_style}]{escape(f'[{s.verdict}]')}[/{v_style}]")
     table.add_row(
         "Project",
-        _safe_text(f"{report.project_name} (env={report.environment}, version={report.version_tag})"),
+        _escape_safe(
+            f"{report.project_name} (env={report.environment}, version={report.version_tag})"
+        ),
     )
     table.add_row(
         "Cases",
@@ -242,8 +252,8 @@ def _print_evaluation_summary(
         else "N/A"
     )
     table.add_row("P95 Latency", latency_str)
-    table.add_row("JSON Report", _safe_text(str(json_path)))
-    table.add_row("HTML Report", _safe_text(str(html_path)))
+    table.add_row("JSON Report", _escape_safe(str(json_path)))
+    table.add_row("HTML Report", _escape_safe(str(html_path)))
 
     console.print(table)
     # 表格外同步输出完整不折行路径，方便终端复制并避免窄屏折行截断文件名
@@ -274,7 +284,11 @@ def _print_evaluation_summary(
 def _print_diff_summary(diff: DiffReport, json_path: Path, html_path: Path) -> None:
     """使用纯 ASCII 边框与状态徽章渲染跨版本回归对比 Rich 表格"""
     console = _get_console()
-    status_badge = "[bold red][REGRESSION][/bold red]" if diff.has_regression else "[bold green][NO REGRESSION][/bold green]"
+    status_badge = (
+        f"[bold red]{escape('[REGRESSION]')}[/bold red]"
+        if diff.has_regression
+        else f"[bold green]{escape('[NO REGRESSION]')}[/bold green]"
+    )
     counts = diff.summary_counts
 
     table = _create_summary_table(
@@ -282,8 +296,8 @@ def _print_diff_summary(diff: DiffReport, json_path: Path, html_path: Path) -> N
     )
 
     table.add_row("Diff Status", status_badge)
-    table.add_row("Baseline", _safe_text(f"{diff.baseline_report_id} [{diff.baseline_verdict}]"))
-    table.add_row("Candidate", _safe_text(f"{diff.candidate_report_id} [{diff.candidate_verdict}]"))
+    table.add_row("Baseline", _escape_safe(f"{diff.baseline_report_id} [{diff.baseline_verdict}]"))
+    table.add_row("Candidate", _escape_safe(f"{diff.candidate_report_id} [{diff.candidate_verdict}]"))
     table.add_row(
         "Case Transitions",
         f"REGRESSION={counts.get('REGRESSION', 0)} | "
@@ -302,9 +316,9 @@ def _print_diff_summary(diff: DiffReport, json_path: Path, html_path: Path) -> N
             lat_text += " [WARN]"
     else:
         lat_text = f"{diff.baseline_p95_ms} -> {diff.candidate_p95_ms} (N/A)"
-    table.add_row("P95 Latency", lat_text)
-    table.add_row("JSON Diff", _safe_text(str(json_path)))
-    table.add_row("HTML Diff", _safe_text(str(html_path)))
+    table.add_row("P95 Latency", _escape_safe(lat_text))
+    table.add_row("JSON Diff", _escape_safe(str(json_path)))
+    table.add_row("HTML Diff", _escape_safe(str(html_path)))
 
     console.print(table)
     _print_badge("OK", f"JSON Diff: {json_path}", style="green")
