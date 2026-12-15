@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rag-gate"
+version = "0.1.0"
+description = "Enterprise RAG and Agent pre-launch acceptance and risk gate CLI"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "typer",
+    "pydantic>=2",
+    "pyyaml",
+    "httpx",
+    "jinja2",
+    "jsonpath-ng",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "respx>=0.21",
+]
+
+[project.scripts]
+rag-gate = "rag_gate.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rag_gate"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
