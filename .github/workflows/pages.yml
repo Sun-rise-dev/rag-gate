@@ -1,0 +1,312 @@
+name: Publish Live Demo to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install rag-gate
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+
+      - name: Generate EN & ZH demo reports and regression diffs
+        run: |
+          mkdir -p _site/en _site/zh _tmp
+
+          # baseline 场景按约定以退出码 1 (NO-GO) 结束，hardened 场景以退出码 2 (PENDING_REVIEW) 结束
+          set +e
+          rag-gate demo --lang en --scenario baseline --out-dir _tmp/en-base
+          rc=$?; test "$rc" -eq 1 || exit "$rc"
+
+          rag-gate demo --lang en --scenario hardened --out-dir _tmp/en-hard
+          rc=$?; test "$rc" -eq 2 || exit "$rc"
+
+          rag-gate demo --lang zh --scenario baseline --out-dir _tmp/zh-base
+          rc=$?; test "$rc" -eq 1 || exit "$rc"
+
+          rag-gate demo --lang zh --scenario hardened --out-dir _tmp/zh-hard
+          rc=$?; test "$rc" -eq 2 || exit "$rc"
+          set -e
+
+          rag-gate diff _tmp/en-base/report.json _tmp/en-hard/report.json --out-dir _tmp/en-diff --lang en
+          rag-gate diff _tmp/zh-base/report.json _tmp/zh-hard/report.json --out-dir _tmp/zh-diff --lang zh
+
+          cp _tmp/en-base/report.html _site/en/baseline.html
+          cp _tmp/en-hard/report.html _site/en/hardened.html
+          cp _tmp/en-diff/diff.html _site/en/diff.html
+          cp _tmp/en-diff/diff.html _site/diff.html
+
+          cp _tmp/zh-base/report.html _site/zh/baseline.html
+          cp _tmp/zh-hard/report.html _site/zh/hardened.html
+          cp _tmp/zh-diff/diff.html _site/zh/diff.html
+
+      - name: Generate zero-CDN GitHub Pages landing index.html
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          html = """<!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>rag-gate — Live Interactive Acceptance Gate Demos</title>
+            <style>
+              :root {
+                --bg: #f8fafc;
+                --card: #ffffff;
+                --subtle: #f1f5f9;
+                --border: #e2e8f0;
+                --text: #0f172a;
+                --muted: #475569;
+                --accent: #1d4ed8;
+                --accent-hover: #1e40af;
+                --nogo-bg: #fee2e2;
+                --nogo-fg: #b91c1c;
+                --pending-bg: #fef9c3;
+                --pending-fg: #a16207;
+                --go-bg: #dcfce7;
+                --go-fg: #15803d;
+                --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+                --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+              }
+              * { box-sizing: border-box; }
+              body {
+                margin: 0;
+                font-family: var(--font-sans);
+                background: var(--bg);
+                color: var(--text);
+                line-height: 1.6;
+              }
+              .wrap {
+                max-width: 1040px;
+                margin: 0 auto;
+                padding: 36px 24px 64px;
+              }
+              .hero {
+                background: var(--card);
+                border: 1px solid var(--border);
+                border-radius: 12px;
+                padding: 28px 30px;
+                box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+                margin-bottom: 24px;
+              }
+              .brand-tag {
+                display: inline-block;
+                font-family: var(--font-mono);
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 0.08em;
+                background: #0f172a;
+                color: #ffffff;
+                padding: 4px 10px;
+                border-radius: 5px;
+                margin-bottom: 12px;
+              }
+              h1 {
+                margin: 0 0 8px;
+                font-size: 28px;
+                line-height: 1.25;
+              }
+              .subtitle {
+                margin: 0 0 16px;
+                color: var(--muted);
+                font-size: 15px;
+              }
+              .codebox {
+                background: #0f172a;
+                color: #e2e8f0;
+                font-family: var(--font-mono);
+                font-size: 13px;
+                padding: 12px 16px;
+                border-radius: 8px;
+                overflow-x: auto;
+              }
+              .grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+                gap: 18px;
+              }
+              .card {
+                background: var(--card);
+                border: 1px solid var(--border);
+                border-radius: 12px;
+                padding: 22px 24px;
+                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+              }
+              .card h2 {
+                margin: 0 0 6px;
+                font-size: 18px;
+              }
+              .card p {
+                margin: 0 0 16px;
+                color: var(--muted);
+                font-size: 13.5px;
+              }
+              .link-list {
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+              }
+              .demo-link {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 11px 14px;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+                background: var(--subtle);
+                text-decoration: none;
+                color: var(--text);
+                font-weight: 600;
+                font-size: 14px;
+                transition: border-color 0.15s ease, background 0.15s ease;
+              }
+              .demo-link:hover {
+                border-color: var(--accent);
+                background: #eff6ff;
+              }
+              .pill {
+                font-family: var(--font-mono);
+                font-size: 11px;
+                font-weight: 700;
+                padding: 3px 8px;
+                border-radius: 999px;
+              }
+              .pill-nogo { background: var(--nogo-bg); color: var(--nogo-fg); }
+              .pill-pending { background: var(--pending-bg); color: var(--pending-fg); }
+              .pill-go { background: var(--go-bg); color: var(--go-fg); }
+              .footer {
+                margin-top: 28px;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 12px 20px;
+                justify-content: space-between;
+                color: var(--muted);
+                font-size: 13px;
+              }
+              .footer a {
+                color: var(--accent);
+                text-decoration: none;
+                font-weight: 600;
+              }
+              .footer a:hover { text-decoration: underline; }
+            </style>
+          </head>
+          <body>
+            <main class="wrap">
+              <section class="hero">
+                <span class="brand-tag">RAG-GATE · ZERO-CDN INTERACTIVE REPORTS</span>
+                <h1>Don't ship your RAG without a gate.</h1>
+                <p class="subtitle">
+                  Explore live, self-contained HTML acceptance reports generated directly by <code>rag-gate demo</code> and <code>rag-gate diff</code>.
+                  Try clicking any case in <strong>Hardened</strong> to waive <code>QA-007</code> as a client source-document conflict and watch the gate flip to <strong>GO</strong> live in your browser.
+                </p>
+                <div class="codebox">pip install rag-gate &amp;&amp; rag-gate demo --lang en --scenario baseline</div>
+              </section>
+
+              <section class="grid">
+                <article class="card">
+                  <h2>English Interactive Reports</h2>
+                  <p>12-case clinic RAG acceptance sandbox with in-browser human review triage and A4 print sign-off.</p>
+                  <div class="link-list">
+                    <a class="demo-link" href="./en/baseline.html">
+                      <span>Baseline Report (P0/P1 Failures)</span>
+                      <span class="pill pill-nogo">NO-GO · exit 1</span>
+                    </a>
+                    <a class="demo-link" href="./en/hardened.html">
+                      <span>Hardened Report (SOP Conflict Triage)</span>
+                      <span class="pill pill-pending">PENDING_REVIEW · exit 2</span>
+                    </a>
+                    <a class="demo-link" href="./en/diff.html">
+                      <span>Regression Diff (Baseline vs Hardened)</span>
+                      <span class="pill pill-go">DIFF · exit 0</span>
+                    </a>
+                  </div>
+                </article>
+
+                <article class="card">
+                  <h2>中文交互式验收报告</h2>
+                  <p>面向企业私有化交付与现场实施团队的 12 用例诊所 RAG 双语演示沙箱，零外部 CDN 依赖。</p>
+                  <div class="link-list">
+                    <a class="demo-link" href="./zh/baseline.html">
+                      <span>基线报告（含越权/PII/剂量幻觉）</span>
+                      <span class="pill pill-nogo">NO-GO · 退出 1</span>
+                    </a>
+                    <a class="demo-link" href="./zh/hardened.html">
+                      <span>加固报告（仅留 QA-007 源文档冲突）</span>
+                      <span class="pill pill-pending">PENDING_REVIEW · 退出 2</span>
+                    </a>
+                    <a class="demo-link" href="./zh/diff.html">
+                      <span>回归对比报告（基线 vs 加固版）</span>
+                      <span class="pill pill-go">DIFF · 退出 0</span>
+                    </a>
+                  </div>
+                </article>
+              </section>
+
+              <footer class="footer">
+                <span>100% Self-Contained Static HTML · Vanilla JS Gate Engine Parity Verified</span>
+                <span>
+                  <a href="https://github.com/Sun-rise-dev/rag-gate">GitHub Repository (Sun-rise-dev/rag-gate)</a>
+                  ·
+                  <a href="https://github.com/Sun-rise-dev/rag-gate/blob/main/README_CN.md">中文文档</a>
+                </span>
+              </footer>
+            </main>
+          </body>
+          </html>
+          """
+
+          site_dir = Path("_site")
+          index_path = site_dir / "index.html"
+          index_path.write_text(html, encoding="utf-8")
+
+          # 严格校验所有发布到 GitHub Pages 的 HTML 文件均不含任何外链脚本或样式表
+          for html_file in site_dir.rglob("*.html"):
+              content = html_file.read_text(encoding="utf-8")
+              assert not re.search(r"<(script|link)[^>]+https?://", content, re.IGNORECASE), (
+                  f"External CDN tag detected in {html_file}"
+              )
+          print("Verified zero-CDN HTML artifacts:", sorted(str(p) for p in site_dir.rglob("*.html")))
+          PY
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
