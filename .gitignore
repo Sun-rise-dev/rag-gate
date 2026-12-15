@@ -1,0 +1,21 @@
+# Python 环境与构建产物
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 运行输出与本地临时文件
+out/
+rag-gate-demo/
+tmp-smoke/
+.env
+
+# Superpowers 本地工作区（不纳入版本控制）
+.superpowers/
+.worktrees/
